@@ -4,6 +4,8 @@
 
 A Windows desktop app to browse, inspect and play the videos in your local folders. Built with Rust (Tauri 2) and WebView2.
 
+![一覧画面](docs/screenshots/library.webp)
+
 ## 特徴
 
 - 複数のフォルダ（サブフォルダを含む）の動画を、サムネイル付きのグリッドかリストで一覧できる
@@ -52,6 +54,14 @@ zip に入っているファイルは次のとおりです。
 
 初回の起動時は、動画フォルダが登録されていない状態で始まります。フォルダを追加すると、すぐに読み込みが始まります。
 
+動画を選ぶと、右側に長さ・解像度・コーデックなどの情報が出ます。
+
+![動画情報パネル](docs/screenshots/detail.webp)
+
+再生画面では、← / → キーかボタンで、設定した秒数だけ戻ったり進んだりできます。
+
+![プレイヤー](docs/screenshots/player.png)
+
 ### キー操作
 
 プレイヤー
@@ -82,6 +92,8 @@ zip に入っているファイルは次のとおりです。
 | ← → キーの秒数 | 1〜15 秒（既定は 5 秒） |
 | 変換キャッシュ | 保存先と上限（既定は 40GB。超えたら古く使ったものから削除） |
 | ffmpeg のフォルダ | 空欄なら同梱の ffmpeg を使う |
+
+![設定画面](docs/screenshots/settings.png)
 
 ## データの保存先
 
@@ -184,3 +196,5 @@ make-release.ps1        配布用 zip の作成スクリプト
 このアプリのソースコードは [MIT License](LICENSE) で公開しています。
 
 配布用の zip とインストーラに同梱している ffmpeg / ffprobe は、このライセンスの対象外です。これらは GPL ライセンスのビルドで、ライセンスの全文は `FFMPEG-LICENSE.txt` にあります。
+
+スクリーンショットに映っている映像は「Big Buck Bunny」です。© 2008 Blender Foundation / [www.bigbuckbunny.org](https://www.bigbuckbunny.org/)、[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) のもとで使っています。

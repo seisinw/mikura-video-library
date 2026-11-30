@@ -20,6 +20,13 @@ $stage = Join-Path $outDir "MikuraVideoLibrary-$version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null
 Copy-Item $files $stage
+# Screenshots referenced by README.md
+$shots = Join-Path $root 'docs\screenshots'
+if (Test-Path $shots) {
+    $shotDst = Join-Path $stage 'docs\screenshots'
+    New-Item -ItemType Directory -Force $shotDst | Out-Null
+    Copy-Item (Join-Path $shots '*') $shotDst
+}
 
 $zip = Join-Path $outDir "MikuraVideoLibrary-$version-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
