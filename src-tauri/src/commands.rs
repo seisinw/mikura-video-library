@@ -1,0 +1,219 @@
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+use crate::db::{self, FolderRow, TagRow, VideoRow};
+use crate::state::AppState;
+use crate::transcode::{self, CacheInfo, PlaybackInfo};
+use crate::{scanner, thumbs, tools};
+
+type St<'a> = State<'a, Arc<AppState>>;
+type CmdResult<T> = Result<T, String>;
+
+fn e<E: std::fmt::Display>(err: E) -> String {
+    err.to_string()
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub skip_seconds: i64,
+    pub cache_dir: String,
+    pub cache_max_gb: f64,
+    pub ffmpeg_dir: String,
+}
+
+fn read_settings(st: &AppState) -> Settings {
+    Settings {
+        skip_seconds: st.skip_seconds(),
+        cache_dir: st.cache_dir().to_string_lossy().to_string(),
+        cache_max_gb: st.cache_max_gb(),
+        ffmpeg_dir: st.setting("ffmpeg_dir").unwrap_or_default(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    base_url: String,
+    token: String,
+    settings: Settings,
+    ffmpeg: Option<String>,
+    ffprobe: Option<String>,
+    data_dir: String,
+    scanning: bool,
+}
+
+#[tauri::command]
+pub fn bootstrap(st: St) -> Bootstrap {
+    Bootstrap {
+        base_url: st.base_url(),
+        token: st.token.clone(),
+        settings: read_settings(&st),
+        ffmpeg: tools::find(&st, "ffmpeg").map(|p| p.to_string_lossy().to_string()),
+        ffprobe: tools::find(&st, "ffprobe").map(|p| p.to_string_lossy().to_string()),
+        data_dir: st.data_dir.to_string_lossy().to_string(),
+        scanning: st.scanning.load(Ordering::SeqCst),
+    }
+}
+
+#[tauri::command]
+pub fn save_settings(st: St, settings: Settings) -> CmdResult<Settings> {
+    let skip = settings.skip_seconds.clamp(1, 15);
+    let max = settings.cache_max_gb.clamp(1.0, 100_000.0);
+    let cache_dir = settings.cache_dir.trim().to_string();
+    if !cache_dir.is_empty() {
+        std::fs::create_dir_all(&cache_dir).map_err(|err| format!("キャッシュフォルダを作れません: {err}"))?;
+    }
+    {
+        let conn = st.conn();
+        db::set_setting(&conn, "skip_seconds", &skip.to_string()).map_err(e)?;
+        db::set_setting(&conn, "cache_max_gb", &max.to_string()).map_err(e)?;
+        db::set_setting(&conn, "cache_dir", &cache_dir).map_err(e)?;
+        db::set_setting(&conn, "ffmpeg_dir", settings.ffmpeg_dir.trim()).map_err(e)?;
+    }
+    Ok(read_settings(&st))
+}
+
+#[tauri::command]
+pub fn list_videos(st: St) -> CmdResult<Vec<VideoRow>> {
+    db::list_videos(&st.conn(), st.hevc_ok()).map_err(e)
+}
+
+/// The frontend reports what the WebView can decode (checked with canPlayType).
+#[tauri::command]
+pub fn set_capabilities(st: St, hevc: bool) {
+    #[cfg(debug_assertions)]
+    println!("webview hevc support: {hevc}");
+    st.set_hevc_ok(hevc);
+}
+
+#[tauri::command]
+pub fn video_probe_json(st: St, id: i64) -> CmdResult<Option<String>> {
+    st.conn()
+        .query_row("SELECT probe_json FROM videos WHERE id=?1", [id], |r| r.get(0))
+        .map_err(e)
+}
+
+#[tauri::command]
+pub fn list_folders(st: St) -> CmdResult<Vec<FolderRow>> {
+    db::list_folders(&st.conn()).map_err(e)
+}
+
+#[tauri::command]
+pub fn add_folder(app: AppHandle, st: St, path: String) -> CmdResult<()> {
+    let path = path.trim().trim_end_matches(['\\', '/']).to_string();
+    if !Path::new(&path).is_dir() {
+        return Err("フォルダが見つかりません".into());
+    }
+    st.conn()
+        .execute("INSERT OR IGNORE INTO folders(path) VALUES (?1)", [&path])
+        .map_err(e)?;
+    scanner::spawn_scan(app, st.inner().clone());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remove_folder(st: St, id: i64) -> CmdResult<()> {
+    let conn = st.conn();
+    let files: Vec<(i64, Option<String>)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT v.id, t.path FROM videos v LEFT JOIN transcodes t ON t.video_id=v.id
+                 WHERE v.folder_id=?1",
+            )
+            .map_err(e)?;
+        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        rows.filter_map(Result::ok).collect()
+    };
+    for (vid, cached) in files {
+        if let Some(p) = cached {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = std::fs::remove_file(thumbs::thumb_file(&st, vid));
+    }
+    conn.execute("DELETE FROM folders WHERE id=?1", [id]).map_err(e)?;
+    conn.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM video_tags)", [])
+        .map_err(e)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_folder_enabled(app: AppHandle, st: St, id: i64, enabled: bool) -> CmdResult<()> {
+    st.conn()
+        .execute("UPDATE folders SET enabled=?2 WHERE id=?1", params![id, enabled])
+        .map_err(e)?;
+    if enabled {
+        scanner::spawn_scan(app, st.inner().clone());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn start_scan(app: AppHandle, st: St) {
+    scanner::spawn_scan(app, st.inner().clone());
+}
+
+#[tauri::command]
+pub fn set_favorite(st: St, id: i64, favorite: bool) -> CmdResult<()> {
+    st.conn()
+        .execute("UPDATE videos SET favorite=?2 WHERE id=?1", params![id, favorite])
+        .map_err(e)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_tags(st: St) -> CmdResult<Vec<TagRow>> {
+    db::list_tags(&st.conn()).map_err(e)
+}
+
+#[tauri::command]
+pub fn add_tag(st: St, video_id: i64, name: String) -> CmdResult<i64> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("タグ名が空です".into());
+    }
+    db::add_tag(&st.conn(), video_id, name).map_err(e)
+}
+
+#[tauri::command]
+pub fn remove_tag(st: St, video_id: i64, tag_id: i64) -> CmdResult<()> {
+    db::remove_tag(&st.conn(), video_id, tag_id).map_err(e)
+}
+
+#[tauri::command]
+pub fn prepare_playback(app: AppHandle, st: St, id: i64) -> PlaybackInfo {
+    transcode::prepare(&app, st.inner(), id)
+}
+
+#[tauri::command]
+pub fn save_position(st: St, id: i64, position: f64, duration: f64) -> CmdResult<()> {
+    db::save_position(&st.conn(), id, position, duration).map_err(e)
+}
+
+#[tauri::command]
+pub fn cache_info(st: St) -> CacheInfo {
+    transcode::cache_info(&st)
+}
+
+#[tauri::command]
+pub fn clear_cache(st: St) -> CmdResult<()> {
+    transcode::clear_cache(&st).map_err(e)
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(st: St, id: i64) -> CmdResult<()> {
+    let path: String = st
+        .conn()
+        .query_row("SELECT path FROM videos WHERE id=?1", [id], |r| r.get(0))
+        .map_err(e)?;
+    std::process::Command::new("explorer.exe")
+        .arg(format!("/select,{path}"))
+        .spawn()
+        .map_err(e)?;
+    Ok(())
+}
