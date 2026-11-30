@@ -23,7 +23,7 @@ A Windows desktop app to browse, inspect and play the videos in your local folde
 
 ## インストール
 
-zip 版とインストーラ版があります。
+zip 版とインストーラ版があります。どちらも [Releases](https://github.com/seisinw/mikura-video-library/releases) からダウンロードできます。
 
 ### zip 版
 
