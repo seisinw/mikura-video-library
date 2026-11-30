@@ -125,7 +125,9 @@ zip に入っているファイルは次のとおりです。
 - WebView2 ランタイム
 - `ffmpeg.exe` と `ffprobe.exe`
 
-ffmpeg はリポジトリに含めていません。`src-tauri\binaries\` に `ffmpeg.exe` と `ffprobe.exe` を置くと、ビルド時にアプリへ同梱されます。たとえば `winget install Gyan.FFmpeg.Essentials` で入れたものの `bin\ffmpeg.exe` と `bin\ffprobe.exe` をコピーします。
+ffmpeg はリポジトリに含めていません。ビルドやテストの前に、`src-tauri\binaries\` に `ffmpeg.exe` と `ffprobe.exe` を置いてください。ここに置いたものがアプリに同梱されます。置いていないと、`cargo test` を含むすべてのビルドが「resource path `binaries\ffmpeg.exe` doesn't exist」で失敗します。
+
+たとえば `winget install Gyan.FFmpeg.Essentials` で入れたものの `bin\ffmpeg.exe` と `bin\ffprobe.exe` をコピーします。
 
 ### コマンド
 
