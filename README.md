@@ -1,6 +1,6 @@
 # Mikura Video Library
 
-手元のフォルダにある動画を一覧し、情報を見て、そのまま再生できる Windows 用のデスクトップアプリです。
+手元のフォルダにある動画を一覧にし、情報を見て、そのまま再生できる 超軽量・超シンプルなWindows 用のデスクトップアプリです
 
 A Windows desktop app to browse, inspect and play the videos in your local folders. Built with Rust (Tauri 2) and WebView2.
 
