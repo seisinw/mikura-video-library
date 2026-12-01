@@ -13,7 +13,12 @@ use crate::probe;
 use crate::state::AppState;
 use crate::{thumbs, tools};
 
-pub const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "ts", "m2ts"];
+/// Extensions listed in the library. Anything other than MP4 + H.264/HEVC + AAC
+/// is converted to MP4 on first play (see transcode.rs).
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "ts", "m2ts", "mts", "flv", "mpg", "mpeg", "vob",
+    "3gp", "ogv",
+];
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -290,6 +295,23 @@ mod tests {
 
     fn mark_probed(conn: &Connection) {
         conn.execute("UPDATE videos SET probed=1", []).unwrap();
+    }
+
+    #[test]
+    fn walk_picks_up_video_extensions_case_insensitively() {
+        // Under target/ (some environments do not let test executables write to %TEMP%).
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("test-walk-exts");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for name in ["a.avi", "b.MOV", "c.flv", "d.mpg", "sub/e.mts", "f.3gp", "notes.txt", "g.jpg"] {
+            std::fs::write(root.join(name), b"x").unwrap();
+        }
+        let (found, scanned) = walk(&[(1, root.to_string_lossy().to_string())]);
+        let mut names: Vec<_> = found.iter().map(|f| f.file_name.clone()).collect();
+        names.sort();
+        assert_eq!(scanned, vec![1]);
+        assert_eq!(names, vec!["a.avi", "b.MOV", "c.flv", "d.mpg", "e.mts", "f.3gp"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -22,6 +22,19 @@
   let controlsVisible = $state(true);
   let fullscreen = $state(false);
 
+  // Playback speed 0.1–2.0 in 0.1 steps. Kept across videos for this app session
+  // (sessionStorage), back to 1.0 after the app restarts.
+  const RATE_MIN = 0.1;
+  const RATE_MAX = 2.0;
+  const RATES = Array.from({ length: 20 }, (_, i) => (i + 1) / 10);
+  let rate = $state(readRate());
+  let rateMenu = $state(false);
+
+  function readRate(): number {
+    const v = Number(sessionStorage.getItem("playbackRate"));
+    return v >= RATE_MIN && v <= RATE_MAX ? v : 1;
+  }
+
   let osdTimer: ReturnType<typeof setTimeout> | undefined;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let clickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,6 +89,18 @@
     showOsd(`音量 ${Math.round(volume * 100)}%`);
   }
 
+  function setRate(r: number) {
+    const next = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, r)) * 10) / 10;
+    rate = next;
+    if (el) {
+      el.defaultPlaybackRate = next;
+      el.playbackRate = next;
+    }
+    sessionStorage.setItem("playbackRate", String(next));
+    showOsd(`速度 ${next.toFixed(1)}x`);
+    poke();
+  }
+
   async function setFullscreen(on: boolean) {
     try {
       await getCurrentWindow().setFullscreen(on);
@@ -126,8 +151,19 @@
       case "Home":
         if (el) el.currentTime = 0;
         break;
+      case "[":
+        setRate(rate - 0.1);
+        break;
+      case "]":
+        setRate(rate + 0.1);
+        break;
+      case "\\":
+      case "¥":
+        setRate(1);
+        break;
       case "Escape":
-        if (fullscreen) setFullscreen(false);
+        if (rateMenu) rateMenu = false;
+        else if (fullscreen) setFullscreen(false);
         else close();
         break;
       default:
@@ -142,11 +178,15 @@
     controlsVisible = true;
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (el && !el.paused) controlsVisible = false;
+      if (el && !el.paused && !rateMenu) controlsVisible = false;
     }, 2500);
   }
 
   function onVideoClick() {
+    if (rateMenu) {
+      rateMenu = false;
+      return;
+    }
     clearTimeout(clickTimer);
     clickTimer = setTimeout(togglePlay, 220);
   }
@@ -159,6 +199,8 @@
   function onLoaded() {
     if (!el) return;
     if (startAt && startAt > 0 && startAt < el.duration - 3) el.currentTime = startAt;
+    el.defaultPlaybackRate = rate;
+    el.playbackRate = rate;
     el.play().catch(() => {});
     poke();
   }
@@ -263,7 +305,37 @@
         <button onmousedown={nofocus} onclick={() => seek(-skipSeconds)}>−{skipSeconds}秒</button>
         <button onmousedown={nofocus} onclick={() => seek(skipSeconds)}>+{skipSeconds}秒</button>
         <span class="time">{fmtDuration(currentTime)} / {fmtDuration(duration)}</span>
-        <span class="hint muted">← → {skipSeconds}秒 ・ Space 再生 ・ ↑↓ 音量 ・ F 全画面 ・ Esc 戻る</span>
+        <div class="ratewrap">
+          <button
+            onmousedown={nofocus}
+            onclick={() => {
+              rateMenu = !rateMenu;
+              poke();
+            }}
+            class="ratebtn"
+            class:changed={rate !== 1}
+            title="再生速度（[ で遅く、] で速く、\ で 1.0x）"
+          >
+            {rate.toFixed(1)}x
+          </button>
+          {#if rateMenu}
+            <div class="ratemenu" role="menu">
+              {#each RATES as r (r)}
+                <button
+                  role="menuitemradio"
+                  aria-checked={r === rate}
+                  class:on={r === rate}
+                  onmousedown={nofocus}
+                  onclick={() => {
+                    setRate(r);
+                    rateMenu = false;
+                  }}>{r.toFixed(1)}</button
+                >
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <span class="hint muted">← → {skipSeconds}秒 ・ Space 再生 ・ [ ] 速度 ・ ↑↓ 音量 ・ F 全画面 ・ Esc 戻る</span>
         <button onmousedown={nofocus} onclick={() => (muted = !muted)}>{muted || volume === 0 ? "🔇" : "🔊"}</button>
         <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={volume} />
         <button onmousedown={nofocus} onclick={() => setFullscreen(!fullscreen)}>{fullscreen ? "全画面解除" : "全画面"}</button>
@@ -385,6 +457,39 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .ratewrap {
+    position: relative;
+  }
+  .ratebtn {
+    min-width: 56px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ratebtn.changed {
+    color: var(--accent);
+  }
+  .ratemenu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(5, 52px);
+    gap: 4px;
+    padding: 8px;
+    background: rgba(20, 22, 28, 0.96);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    z-index: 10;
+  }
+  .ratemenu button {
+    padding: 4px 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .ratemenu button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
   }
   .vol {
     width: 100px;
