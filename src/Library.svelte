@@ -40,9 +40,32 @@
 
   let search = $state("");
   let filter = $state<Filter>({ kind: "all" });
-  let sortKey = $state<SortKey>("name");
-  let sortDesc = $state(false);
-  let viewMode = $state<"grid" | "list">("grid");
+  // Sort order and grid/list view are kept across app restarts (localStorage).
+  const VIEW_KEY = "libraryView";
+  const SORT_KEYS: SortKey[] = ["name", "added", "mtime", "size", "duration"];
+  const savedView = loadView();
+  let sortKey = $state<SortKey>(savedView.sortKey);
+  let sortDesc = $state(savedView.sortDesc);
+  let viewMode = $state<"grid" | "list">(savedView.viewMode);
+
+  function loadView(): { sortKey: SortKey; sortDesc: boolean; viewMode: "grid" | "list" } {
+    const fallback = { sortKey: "name" as SortKey, sortDesc: false, viewMode: "grid" as const };
+    try {
+      const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null");
+      if (!v || typeof v !== "object") return fallback;
+      return {
+        sortKey: SORT_KEYS.includes(v.sortKey) ? v.sortKey : fallback.sortKey,
+        sortDesc: v.sortDesc === true,
+        viewMode: v.viewMode === "list" ? "list" : "grid",
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  $effect(() => {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ sortKey, sortDesc, viewMode }));
+  });
   let selectedId = $state<number | null>(null);
   let newTag = $state("");
   let probeText = $state<string | null>(null);

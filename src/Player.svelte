@@ -30,6 +30,15 @@
   let rate = $state(readRate());
   let rateMenu = $state(false);
 
+  // Repeat (loop) the current video. Starts off for every video.
+  let repeat = $state(false);
+
+  function toggleRepeat() {
+    repeat = !repeat;
+    showOsd(repeat ? "リピート オン" : "リピート オフ");
+    poke();
+  }
+
   function readRate(): number {
     const v = Number(sessionStorage.getItem("playbackRate"));
     return v >= RATE_MIN && v <= RATE_MAX ? v : 1;
@@ -161,6 +170,10 @@
       case "¥":
         setRate(1);
         break;
+      case "r":
+      case "R":
+        toggleRepeat();
+        break;
       case "Escape":
         if (rateMenu) rateMenu = false;
         else if (fullscreen) setFullscreen(false);
@@ -258,6 +271,7 @@
       bind:volume
       bind:muted
       preload="auto"
+      loop={repeat}
       onloadedmetadata={onLoaded}
       onpause={savePosition}
       onended={savePosition}
@@ -335,7 +349,17 @@
             </div>
           {/if}
         </div>
-        <span class="hint muted">← → {skipSeconds}秒 ・ Space 再生 ・ [ ] 速度 ・ ↑↓ 音量 ・ F 全画面 ・ Esc 戻る</span>
+        <button
+          onmousedown={nofocus}
+          onclick={toggleRepeat}
+          class="repeatbtn"
+          class:on={repeat}
+          aria-pressed={repeat}
+          title="リピート再生（R）"
+        >
+          🔁 {repeat ? "オン" : "オフ"}
+        </button>
+        <span class="hint muted">← → {skipSeconds}秒 ・ Space 再生 ・ [ ] 速度 ・ R リピート ・ ↑↓ 音量 ・ F 全画面 ・ Esc 戻る</span>
         <button onmousedown={nofocus} onclick={() => (muted = !muted)}>{muted || volume === 0 ? "🔇" : "🔊"}</button>
         <input class="vol" type="range" min="0" max="1" step="0.01" bind:value={volume} />
         <button onmousedown={nofocus} onclick={() => setFullscreen(!fullscreen)}>{fullscreen ? "全画面解除" : "全画面"}</button>
@@ -460,6 +484,13 @@
   }
   .ratewrap {
     position: relative;
+  }
+  .repeatbtn {
+    min-width: 76px;
+  }
+  .row .repeatbtn.on {
+    color: var(--accent);
+    background: rgba(91, 124, 250, 0.18);
   }
   .ratebtn {
     min-width: 56px;
