@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { api, detectHevc, type Bootstrap, type Folder, type ScanProgress, type Tag, type Video } from "./lib/api";
+  import {
+    api,
+    detectHevc,
+    type Bootstrap,
+    type Folder,
+    type ScanProgress,
+    type Tag,
+    type UpdateInfo,
+    type Video,
+  } from "./lib/api";
   import Library from "./Library.svelte";
   import Player from "./Player.svelte";
   import SettingsView from "./Settings.svelte";
@@ -14,6 +23,7 @@
   let playing = $state<{ video: Video; startAt: number | null } | null>(null);
   let scan = $state<ScanProgress | null>(null);
   let error = $state<string | null>(null);
+  let update = $state<UpdateInfo | null>(null);
 
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -40,6 +50,16 @@
       boot = await api.bootstrap();
       if (boot.scanning) scan = { phase: "walk", done: 0, total: 0, message: null };
       await reload();
+      // Startup update check (can be turned off in Settings). Failures stay silent here;
+      // the Settings screen shows errors when the user checks by hand.
+      if (boot.settings.autoUpdateCheck) {
+        api
+          .checkUpdate()
+          .then((info) => {
+            if (info.newer) update = info;
+          })
+          .catch(() => {});
+      }
     })().catch((e) => (error = String(e)));
 
     unlisten.push(
@@ -105,6 +125,8 @@
         onReload={reload}
         onOpenSettings={() => (view = "settings")}
         active={view === "library"}
+        {update}
+        onDismissUpdate={() => (update = null)}
       />
     </div>
     {#if view === "player" && playing}

@@ -5,12 +5,14 @@
     fmtDate,
     fmtDuration,
     fmtSize,
+    fmtVersion,
     folderName,
     norm,
     thumbUrl,
     type Bootstrap,
     type Folder,
     type Tag,
+    type UpdateInfo,
     type Video,
   } from "./lib/api";
 
@@ -25,9 +27,31 @@
     onReload: () => Promise<void>;
     onOpenSettings: () => void;
     active: boolean;
+    update: UpdateInfo | null;
+    onDismissUpdate: () => void;
   };
-  let { boot, videos, folders, tags, scanText, scanning, onPlay, onReload, onOpenSettings, active }: Props =
-    $props();
+  let {
+    boot,
+    videos,
+    folders,
+    tags,
+    scanText,
+    scanning,
+    onPlay,
+    onReload,
+    onOpenSettings,
+    active,
+    update,
+    onDismissUpdate,
+  }: Props = $props();
+
+  async function openRelease(url: string) {
+    try {
+      await api.openReleasePage(url);
+    } catch {
+      /* the Settings screen shows errors; nothing to do here */
+    }
+  }
 
   type Filter =
     | { kind: "all" }
@@ -268,6 +292,16 @@
 
     {#if !boot.ffprobe}
       <div class="notice">ffmpeg / ffprobe が見つかりません。設定画面で ffmpeg のフォルダを指定してください。</div>
+    {/if}
+
+    {#if update?.newer}
+      <div class="update" role="status">
+        <span>
+          新しいバージョン <strong>{fmtVersion(update.latest)}</strong> が公開されています（いまは {fmtVersion(update.current)}）。
+        </span>
+        <button class="primary" onclick={() => openRelease(update.url)}>リリースページを開く</button>
+        <button onclick={onDismissUpdate} title="閉じる" aria-label="閉じる">×</button>
+      </div>
     {/if}
 
     <div class="scroll">
@@ -524,6 +558,19 @@
     border: 1px solid var(--fav);
     border-radius: 6px;
     color: var(--fav);
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 14px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: rgba(91, 124, 250, 0.12);
+  }
+  .update span {
+    flex: 1;
   }
   .scroll {
     flex: 1;

@@ -9,6 +9,7 @@ mod state;
 mod thumbs;
 mod tools;
 mod transcode;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -71,6 +72,7 @@ fn pick_data_dir(app_data: Option<PathBuf>) -> DataDir {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let DataDir { path: data_dir, own_webview: own_webview_dir, migrated_from } =
                 pick_data_dir(app.path().data_dir().ok());
@@ -129,6 +131,8 @@ fn main() {
             commands::cache_info,
             commands::clear_cache,
             commands::reveal_in_explorer,
+            commands::check_update,
+            commands::open_release_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

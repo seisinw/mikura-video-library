@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { api, fmtSize, type Bootstrap, type CacheInfo, type Folder, type Settings } from "./lib/api";
+  import {
+    api,
+    fmtSize,
+    fmtVersion,
+    type Bootstrap,
+    type CacheInfo,
+    type Folder,
+    type Settings,
+    type UpdateInfo,
+  } from "./lib/api";
 
   type Props = { boot: Bootstrap; folders: Folder[]; onClose: () => void; onReload: () => Promise<void> };
   let { boot, folders, onClose, onReload }: Props = $props();
@@ -11,6 +20,24 @@
   let cache = $state<CacheInfo | null>(null);
   let saved = $state(false);
   let err = $state<string | null>(null);
+  let checking = $state(false);
+  let updateInfo = $state<UpdateInfo | null>(null);
+
+  async function checkUpdate() {
+    checking = true;
+    updateInfo = null;
+    try {
+      updateInfo = await api.checkUpdate();
+    } catch (e) {
+      err = String(e);
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function openRelease(url: string) {
+    await run(() => api.openReleasePage(url));
+  }
 
   async function refreshCache() {
     cache = await api.cacheInfo();
@@ -156,6 +183,31 @@
     </section>
 
     <section>
+      <h2>アプリの更新</h2>
+      <p class="muted">GitHub に公開されている最新のリリースを確認します。送るのは問い合わせだけで、動画やフォルダの情報は送りません。</p>
+      <div class="row">
+        <span>現在のバージョン: <strong>{fmtVersion(boot.appVersion)}</strong></span>
+        <button onclick={checkUpdate} disabled={checking}>{checking ? "確認しています…" : "更新を確認"}</button>
+      </div>
+      {#if updateInfo}
+        <div class="row update-result">
+          {#if updateInfo.error}
+            <span class="err">確認できませんでした: {updateInfo.error}</span>
+          {:else if updateInfo.newer}
+            <span class="ok">新しいバージョン {fmtVersion(updateInfo.latest)} が公開されています。</span>
+            <button class="primary" onclick={() => openRelease(updateInfo!.url)}>リリースページを開く</button>
+          {:else}
+            <span>最新のバージョンです（公開中の最新: {fmtVersion(updateInfo.latest)}）。</span>
+          {/if}
+        </div>
+      {/if}
+      <label class="field">
+        <input type="checkbox" bind:checked={form.autoUpdateCheck} />
+        <span>起動時に新しいバージョンを確認する（保存すると次の起動から反映されます）</span>
+      </label>
+    </section>
+
+    <section>
       <p class="muted">データの保存先: {boot.dataDir}</p>
     </section>
   </div>
@@ -262,6 +314,9 @@
   }
   .err {
     color: var(--danger);
+  }
+  .update-result {
+    margin-top: 8px;
   }
   .ok {
     color: var(--ok);

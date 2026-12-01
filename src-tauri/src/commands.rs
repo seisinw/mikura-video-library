@@ -9,6 +9,7 @@ use tauri::{AppHandle, State};
 use crate::db::{self, FolderRow, TagRow, VideoRow};
 use crate::state::AppState;
 use crate::transcode::{self, CacheInfo, PlaybackInfo};
+use crate::update::{self, UpdateInfo};
 use crate::{scanner, thumbs, tools};
 
 type St<'a> = State<'a, Arc<AppState>>;
@@ -25,6 +26,13 @@ pub struct Settings {
     pub cache_dir: String,
     pub cache_max_gb: f64,
     pub ffmpeg_dir: String,
+    /// Check GitHub for a newer release at startup (default on).
+    #[serde(default = "default_true")]
+    pub auto_update_check: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn read_settings(st: &AppState) -> Settings {
@@ -33,7 +41,18 @@ fn read_settings(st: &AppState) -> Settings {
         cache_dir: st.cache_dir().to_string_lossy().to_string(),
         cache_max_gb: st.cache_max_gb(),
         ffmpeg_dir: st.setting("ffmpeg_dir").unwrap_or_default(),
+        auto_update_check: st.setting("auto_update_check").as_deref() != Some("0"),
     }
+}
+
+/// The app version from tauri.conf.json. Debug builds can pretend to be
+/// another version with MIKURA_VERSION_OVERRIDE (to test the update notice).
+fn app_version(app: &AppHandle) -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(v) = std::env::var("MIKURA_VERSION_OVERRIDE") {
+        return v;
+    }
+    app.package_info().version.to_string()
 }
 
 #[derive(Serialize)]
@@ -46,11 +65,13 @@ pub struct Bootstrap {
     ffprobe: Option<String>,
     data_dir: String,
     scanning: bool,
+    app_version: String,
 }
 
 #[tauri::command]
-pub fn bootstrap(st: St) -> Bootstrap {
+pub fn bootstrap(app: AppHandle, st: St) -> Bootstrap {
     Bootstrap {
+        app_version: app_version(&app),
         base_url: st.base_url(),
         token: st.token.clone(),
         settings: read_settings(&st),
@@ -75,8 +96,37 @@ pub fn save_settings(st: St, settings: Settings) -> CmdResult<Settings> {
         db::set_setting(&conn, "cache_max_gb", &max.to_string()).map_err(e)?;
         db::set_setting(&conn, "cache_dir", &cache_dir).map_err(e)?;
         db::set_setting(&conn, "ffmpeg_dir", settings.ffmpeg_dir.trim()).map_err(e)?;
+        db::set_setting(&conn, "auto_update_check", if settings.auto_update_check { "1" } else { "0" })
+            .map_err(e)?;
     }
     Ok(read_settings(&st))
+}
+
+/// Ask GitHub for the latest release and compare it with this app's version.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> UpdateInfo {
+    let current = app_version(&app);
+    let fallback = current.clone();
+    tauri::async_runtime::spawn_blocking(move || update::check(&current))
+        .await
+        .unwrap_or_else(|err| UpdateInfo {
+            current: fallback,
+            latest: None,
+            newer: false,
+            url: update::RELEASES_PAGE.to_string(),
+            published_at: None,
+            error: Some(err.to_string()),
+        })
+}
+
+/// Open this repository's release page in the default browser.
+#[tauri::command]
+pub fn open_release_page(app: AppHandle, url: String) -> CmdResult<()> {
+    if !update::is_release_url(&url) {
+        return Err("このアドレスは開けません".into());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(url, None::<&str>).map_err(e)
 }
 
 #[tauri::command]

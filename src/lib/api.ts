@@ -28,7 +28,21 @@ export type Video = {
 
 export type Folder = { id: number; path: string; enabled: boolean; exists: boolean; videoCount: number };
 export type Tag = { id: number; name: string; count: number };
-export type Settings = { skipSeconds: number; cacheDir: string; cacheMaxGb: number; ffmpegDir: string };
+export type Settings = {
+  skipSeconds: number;
+  cacheDir: string;
+  cacheMaxGb: number;
+  ffmpegDir: string;
+  autoUpdateCheck: boolean;
+};
+export type UpdateInfo = {
+  current: string;
+  latest: string | null;
+  newer: boolean;
+  url: string;
+  publishedAt: string | null;
+  error: string | null;
+};
 export type Bootstrap = {
   baseUrl: string;
   token: string;
@@ -37,6 +51,7 @@ export type Bootstrap = {
   ffprobe: string | null;
   dataDir: string;
   scanning: boolean;
+  appVersion: string;
 };
 export type PlaybackInfo = {
   status: "ready" | "converting" | "error";
@@ -68,7 +83,15 @@ export const api = {
   cacheInfo: () => invoke<CacheInfo>("cache_info"),
   clearCache: () => invoke<void>("clear_cache"),
   reveal: (id: number) => invoke<void>("reveal_in_explorer", { id }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
 };
+
+/** "v0.2.0" / "0.2.0" -> "v0.2.0" */
+export function fmtVersion(v: string | null | undefined): string {
+  if (!v) return "-";
+  return v.startsWith("v") || v.startsWith("V") ? v : `v${v}`;
+}
 
 /** Can this WebView decode HEVC in MP4? (depends on GPU / HEVC Video Extensions) */
 export function detectHevc(): boolean {
