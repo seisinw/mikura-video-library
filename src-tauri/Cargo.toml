@@ -1,6 +1,6 @@
 [package]
 name = "mikura-video-library"
-version = "0.2.0"
+version = "0.2.1"
 description = "Mikura Video Library - local video library browser and player"
 license = "MIT"
 edition = "2021"
