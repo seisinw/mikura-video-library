@@ -261,9 +261,76 @@ pub fn reveal_in_explorer(st: St, id: i64) -> CmdResult<()> {
         .conn()
         .query_row("SELECT path FROM videos WHERE id=?1", [id], |r| r.get(0))
         .map_err(e)?;
-    std::process::Command::new("explorer.exe")
-        .arg(format!("/select,{path}"))
-        .spawn()
+    reveal_command(&path).spawn().map_err(e)?;
+    Ok(())
+}
+
+/// `explorer.exe /select,"<path>"`. Passed as a raw argument: `Command::arg`
+/// would quote the whole `/select,...` token when the path has spaces, and
+/// Explorer then ignores it and opens its default folder.
+fn reveal_command(path: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let path = path.replace('/', "\\");
+    let mut cmd = std::process::Command::new("explorer.exe");
+    cmd.raw_arg(format!("/select,\"{path}\""));
+    cmd
+}
+
+/// Move a video file to the Recycle Bin and drop it from the library.
+/// A file that is already gone (listed as missing) is only removed from the library.
+#[tauri::command]
+pub async fn delete_video(st: St<'_>, id: i64) -> CmdResult<()> {
+    let st: Arc<AppState> = st.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || delete_video_blocking(&st, id))
+        .await
+        .map_err(e)?
+}
+
+fn delete_video_blocking(st: &AppState, id: i64) -> CmdResult<()> {
+    let (path, cached): (String, Option<String>) = st
+        .conn()
+        .query_row(
+            "SELECT v.path, t.path FROM videos v LEFT JOIN transcodes t ON t.video_id=v.id
+             WHERE v.id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(e)?;
+    let file = Path::new(&path);
+    if file.exists() {
+        crate::recycle::recycle(file)?;
+        if file.exists() {
+            return Err("ごみ箱に移動できませんでした（ファイルが残っています）".into());
+        }
+    }
+    if let Some(p) = cached {
+        let _ = std::fs::remove_file(p);
+    }
+    let _ = std::fs::remove_file(thumbs::thumb_file(st, id));
+    let conn = st.conn();
+    conn.execute("DELETE FROM videos WHERE id=?1", [id]).map_err(e)?;
+    conn.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM video_tags)", [])
         .map_err(e)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reveal_command;
+
+    #[test]
+    fn reveal_passes_quoted_path_unescaped() {
+        let cmd = reveal_command("E:/EXT_DATA/My Videos/a, b.mp4");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, [r#"/select,"E:\EXT_DATA\My Videos\a, b.mp4""#]);
+    }
+
+    /// Opens a real Explorer window, so it only runs on request:
+    /// `MIKURA_REVEAL_TEST_PATH=<file> cargo test --release -- --ignored reveal_opens_explorer`.
+    #[test]
+    #[ignore]
+    fn reveal_opens_explorer() {
+        let path = std::env::var("MIKURA_REVEAL_TEST_PATH").expect("MIKURA_REVEAL_TEST_PATH");
+        reveal_command(&path).spawn().unwrap();
+    }
 }

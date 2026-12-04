@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask, message } from "@tauri-apps/plugin-dialog";
   import {
     api,
     fmtBitrate,
@@ -189,6 +190,39 @@
     return v.videoCodec === "h264" ? "初回は音声を変換（数秒〜）" : "初回は映像も変換（時間がかかります）";
   }
 
+  let deleting = false;
+
+  async function deleteVideo(v: Video) {
+    if (deleting) return;
+    deleting = true;
+    try {
+      const text = v.missing
+        ? `「${v.fileName}」を一覧から外しますか？\nファイルはすでに見つかりません。タグ・お気に入り・再生位置の記録も消えます。`
+        : `「${v.fileName}」をごみ箱に移動しますか？\n${v.path}\n\nタグ・お気に入り・再生位置の記録も消えます。`;
+      const ok = await ask(text, { title: "動画の削除", kind: "warning", okLabel: "削除", cancelLabel: "キャンセル" });
+      if (!ok) return;
+      const list = filtered;
+      const i = list.findIndex((x) => x.id === v.id);
+      const next = list[i + 1] ?? list[i - 1] ?? null;
+      try {
+        await api.deleteVideo(v.id);
+      } catch (err) {
+        await message(String(err), { title: "削除できませんでした", kind: "error" });
+        return;
+      }
+      if (selectedId === v.id) {
+        closeDetail();
+        if (next) {
+          select(next);
+          document.getElementById(`v-${next.id}`)?.focus();
+        }
+      }
+      await onReload();
+    } finally {
+      deleting = false;
+    }
+  }
+
   function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement | null;
     if (!active || !selected) return;
@@ -206,6 +240,9 @@
     if (e.key === "Enter") {
       e.preventDefault();
       onPlay(selected, selected.positionSec);
+    } else if (e.key === "Delete") {
+      e.preventDefault();
+      deleteVideo(selected);
     } else if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "ArrowUp") {
       const i = filtered.findIndex((v) => v.id === selected.id);
       if (i < 0) return;

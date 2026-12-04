@@ -83,6 +83,7 @@ export const api = {
   cacheInfo: () => invoke<CacheInfo>("cache_info"),
   clearCache: () => invoke<void>("clear_cache"),
   reveal: (id: number) => invoke<void>("reveal_in_explorer", { id }),
+  deleteVideo: (id: number) => invoke<void>("delete_video", { id }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   openReleasePage: (url: string) => invoke<void>("open_release_page", { url }),
 };

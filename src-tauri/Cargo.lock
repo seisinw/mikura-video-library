@@ -2301,6 +2301,8 @@ dependencies = [
  "ureq",
  "uuid",
  "walkdir",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@
 mod commands;
 mod db;
 mod probe;
+mod recycle;
 mod scanner;
 mod server;
 mod state;
@@ -131,6 +132,7 @@ fn main() {
             commands::cache_info,
             commands::clear_cache,
             commands::reveal_in_explorer,
+            commands::delete_video,
             commands::check_update,
             commands::open_release_page,
         ])
